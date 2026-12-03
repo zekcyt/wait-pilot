@@ -243,13 +243,35 @@ class Engine:
             for step in (c.logprobs or []):
                 lps.append({int(k): float(v.logprob) for k, v in step.items()})
             res.append(Res(r, list(c.token_ids), c.finish_reason or "", lps))
-        out_toks = sum(len(x.token_ids) for x in res)
         self.log("generate", stage=stage, n_requests=len(reqs),
-                 n_banned=sum(r.ban for r in reqs),
-                 prompt_tokens=sum(len(p["prompt_token_ids"]) for p in prompts),
-                 output_tokens=out_toks, seconds=round(elapsed, 2),
-                 output_tok_per_s=round(out_toks / elapsed, 1) if elapsed else None)
+                 n_banned=sum(r.ban for r in reqs), seconds=round(elapsed, 2),
+                 **speed_fields(prompts, outs, res, elapsed))
         return res
+
+
+def speed_fields(prompts, outs, res, elapsed):
+    """Token counts and speeds for one vLLM call.
+
+    Generated tokens per second alone misstates the speed of probe stages, which read
+    long prompts and write a few tokens. The real work is the prompt tokens the GPU
+    actually computed (prefix-cache hits are free) plus the generated tokens."""
+    prompt = sum(len(p["prompt_token_ids"]) for p in prompts)
+    out = sum(len(x.token_ids) for x in res)
+    cached = [getattr(o, "num_cached_tokens", None) for o in outs]
+    known = bool(outs) and all(c is not None for c in cached)
+    computed_prompt = prompt - sum(cached) if known else None
+    rate = lambda n: round(n / elapsed, 1) if elapsed and n is not None else None  # noqa: E731
+    return {
+        "prompt_tokens": prompt,
+        "cached_prompt_tokens": sum(cached) if known else None,
+        "computed_prompt_tokens": computed_prompt,
+        "output_tokens": out,
+        "output_tok_per_s": rate(out),
+        # prompt tokens computed + generated, per second. Without cache counts from
+        # vLLM, every prompt token is counted, which overstates the speed.
+        "processed_tok_per_s": rate((computed_prompt if known else prompt) + out),
+        "cache_counts_known": known,
+    }
 
 
 def vllm_bad_words(tok, ban):

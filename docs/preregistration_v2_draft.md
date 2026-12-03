@@ -60,7 +60,7 @@ Headline: every fork counts equally. Check: average per problem. Both are report
 - Probes: 4 per fork. OPEN: probe density along branches (currently 1 per paragraph break); this is the main cost driver.
 - "A re-check follows": a marker or substitute phrase appears within 300 characters after the fork
 - Exclusions for truncated traces: OPEN
-- Timing: every run writes its timing to a log file. OPEN until implemented.
+- Timing: every vLLM call is logged to `timing_log.jsonl` next to the output: seconds, prompt tokens (computed vs prefix-cache hits), generated tokens, and speed. `processed_tok_per_s` (computed prompt + generated tokens per second) is the speed to report; `output_tok_per_s` counts generated tokens only and understates probe stages.
 
 ## Pilot batch (counts only)
 
