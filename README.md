@@ -12,7 +12,8 @@ that changes the trace), **stylistic** (the model re-checks anyway with other wo
 neither?
 
 Model: DeepSeek-R1-Distill-Llama-8B. Problems: MATH-500. The analysis plan is in
-`docs/preregistration.md` (v1) and `docs/preregistration_v2_draft.md`.
+`docs/preregistration.md` (v1, tag `prereg-v1`) and `docs/preregistration_v2.md` (tag
+`prereg-v2`, the plan for the main run). Decisions and their reasons: `docs/decisions.md`.
 
 Status: stage 1 (pilot) done on an A100. Threshold pilot batch: 100 problems, 287 forks.
 Exploratory free-vs-banned run on those forks with matched placebo words: 12,056
