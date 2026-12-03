@@ -6,17 +6,14 @@
 
 # wait-pilot
 
-A pilot study of what happens to a reasoning model's chain of thought when its "Wait"-style
-re-checking markers are banned during generation.
+A pilot study on what happens to the reasoning sequence of a reasoning model when its "Wait"-style re-evaluation tokens are prohibited during response generation.
 
 **Question:** reasoning models like DeepSeek-R1-Distill-Llama-8B often interrupt themselves
 with "Wait", "Hmm" or "Actually" and re-check their work. If those tokens are suppressed at
 decoding time, does the model stop re-checking, re-check with different words, or recover
 from errors less often?
 
-Status: local pipeline built and calibrated on a consumer GPU. The main run (full precision,
-rented GPU, long token budget) is still to do.
-
+Status: This pipeline was generated and fine-tuned on a consumer-grade GPU. The main experiment (full precision, rented GPU, large token budget) is yet to be conducted.
 ## How it works
 
 Each MATH-500 problem is solved under two conditions with the same random seed:
@@ -26,15 +23,19 @@ Each MATH-500 problem is solved under two conditions with the same random seed:
 | `baseline` | normal sampling |
 | `suppress` | the logits of every marker token (`Wait`, ` wait`, `Hmm`, `Actually`, ...) are set to -inf |
 
-The only difference between conditions is the ban. Sampling (temperature 0.6, top-p 0.95)
-runs in one logits processor after the ban, so the order is fixed.
+The sole and primary difference between the two variations is the use of a suppression mechanism. Sampling (with a temperature of 0.6 and a top-p of 0.95) is executed in a single module: forbidden options are filtered out first, followed immediately by the selection of the final value.
 
-`--suppress-from paragraph` leaves the opening paragraph unbanned, so paired runs share the
-model's usual opening ("Hmm, let me think about how to approach this.") and first diverge at
-the first marker that would have appeared mid-reasoning.
+`--suppress-from paragraph` flag does not apply to the first paragraph. As a result, both runs begin identically with the model’s standard opening phrase ("Hmm, let me think about how to approach this."), only diverging at the first marker located further into the text.
 
-Each run is saved as one JSON line: the raw output, the predicted and correct answers,
-whether it was truncated, and marker and substitute-phrase counts.
+The results of each run are saved as an individual JSON string containing:
+
+1. The original text of the model’s response;
+
+2. The predicted and correct answers;
+
+3. A flag indicating whether the response was truncated;
+
+4. The number of markers and replacement phrases.
 
 ## Files
 
@@ -68,9 +69,7 @@ hf download deepseek-ai/DeepSeek-R1-Distill-Llama-8B
 
 ### Local, 8 GB GPU (4-bit)
 
-Loading the full model and quantizing on the fly needs a lot of system memory. Save a 4-bit
-copy once, then load that:
-
+Loading the full original model and then compressing it at runtime typically consumes a large amount of RAM. To avoid this, you should save a more lightweight 4-bit version once and use that instead: 
 ```bash
 python save_4bit.py
 python pilot.py --model F:/models/r1-distill-llama-8b-nf4 --limit 5
@@ -99,10 +98,7 @@ python cloud_generate.py branch --forks runs/forks.jsonl --baselines runs/baseli
 python probes.py branch --branches runs/branches.jsonl --forks runs/forks.jsonl --baselines runs/baselines.jsonl --out runs/branch_probes.jsonl
 ```
 
-Every step resumes where it stopped. Token IDs are saved with every record, so fork
-prefixes are rebuilt exactly. Every command starts with a greedy ban check and stops if
-the ban has no effect. The default `--ban-impl ids` passes the exact ban rule to vLLM as
-token sequences; `--ban-impl words` is a fallback that misses some split spellings.
+Each stage generates a continuation, picking up exactly where the previous one left off. Every record stores token IDs, which allows for the precise reconstruction of prefixes for branching. Furthermore, before execution, each command performs a "greedy" check against any active bans; if these bans would have no impact, the process is halted immediately. The `--ban-impl ids` parameter—which is the default—passes strict blocking rules to vLLM in the form of specific token sequences, whereas the fallback mode, `--ban-impl words`, may occasionally overlook certain ways in which words are tokenized.
 
 ## Usage
 
@@ -129,26 +125,18 @@ python inspect_records.py outputs/calib_l45_para.jsonl > review.txt
 | `--suppress-from` | `start` or `paragraph` |
 | `--out` | output file. Re-running the same command resumes and skips finished runs |
 
-An output file can only hold records made with the same model, token cap and
-`--suppress-from`; `pilot.py` refuses to mix them.
+You can include results obtained under identical conditions—that is, using the same model, the same text length constraint, and the same `--suppress-from` parameters—in a single results file. The `pilot.py` script simply does not allow mixing different settings within one file.
 
 ## Reading the results
 
-- `acc` counts truncated runs as wrong; `acc_fin` is accuracy on runs that finished.
-- Truncated runs have no final answer, so judge accuracy on finished runs.
-- `substitute_counts` tracks phrases like "Alternatively" and "Let me check", to see whether
-  the model re-checks with different words once the markers are banned.
-- Grading (`grading.py`) parses every `\boxed{}` in the final section. A gold comma list
-  such as `-2,1` is compared as a set, so `\boxed{1}, \boxed{-2}` is correct; bracketed
-  answers such as `(3, \frac{\pi}{2})` keep their order. Equivalence uses math-verify.
-  Records made before this grader can be regraded with `regrade.py`.
+- `acc` typically treats truncated (incomplete) responses as incorrect, whereas `acc_fin` calculates accuracy based only on responses that the model has completed in full. Since truncated responses lack a final result, it is only appropriate to evaluate the model’s accuracy using complete runs.
+- Since truncated responses lack a final result, it is only appropriate to evaluate the model’s accuracy using complete runs.
+- `substitute_counts` tracks substitute phrases—such as "Alternatively" or "Let me check"—to determine whether the model is attempting to "cheat" by re-evaluating its reasoning using different wording after the use of specific markers has been prohibited.
+- The `grading.py` script extracts everything enclosed within `\boxed{}` tags from the final block of the response. If the correct answer consists of a list of numbers separated by commas (e.g., -2, 1), their order does not matter; the system will count `\boxed{1}, \boxed{-2}` as correct. However, if the answer is presented in parentheses—such as coordinates like `(3, \frac{\pi}{2})`—the specific order is significant. To recognize that different mathematical notations can represent the same value (e.g., 0.5 and 1/2), the program employs the `math-verify` tool. Furthermore, if you have retained older results obtained prior to the implementation of this verification logic, you can re-evaluate them using `regrade.py`.
 
 ## Notes on local runs
 
-Hard problems need more reasoning tokens than an 8 GB card can handle at a usable speed:
-runs slow down sharply near 3,000 tokens, and most hard-problem runs are truncated.
-Easy problems finish in 1-3 minutes. Quantitative results should come from the full-precision
-run with a large token cap.
+Complex tasks require the model to engage in extended reasoning—a process that a standard 8GB graphics card simply cannot handle. After approximately 3,000 tokens, the generation speed drops sharply, often causing tasks to be cut off mid-sentence. Simpler tasks, by contrast, are typically completed within 1–3 minutes. Consequently, for the sake of accurate statistics and reporting, final figures must be generated using a model running at full precision and with a high token limit.
 
 ## Status of the cloud code
 
