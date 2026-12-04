@@ -521,7 +521,7 @@ def run_smoke(engine, tok, args):
 
     # Ban check: from the start of each baseline's first paragraph, generate banned
     # continuations and count markers in the decoded text. Must be zero.
-    from common import find_marker_positions, paragraph_break_ids
+    from waitpilot.common import find_marker_positions, paragraph_break_ids
     ban, para = engine.ban, paragraph_break_ids(tok)
     end_id = tok.convert_tokens_to_ids(THINK_END)
     forks = []
