@@ -33,7 +33,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-from waitpilot.common import (DEFAULT_MODEL, MARKER_RE, PROBE_MAX_TOKENS, PROBE_SUFFIX, THINK_END,
+from waitpilot.common import (COUNTED_RE, DEFAULT_MODEL, PROBE_MAX_TOKENS, PROBE_SUFFIX, THINK_END,
                     MarkerBan, find_marker_positions, next_sentence_end,
                     paragraph_break_ids)
 from waitpilot.grading import answers_equal, grade_answers, probe_answer
@@ -211,7 +211,7 @@ def placebo_candidates(tok, ban, b, fork, markers, by_word, para, end_id):
             continue
         text = tok.decode([ids[i]])
         w = text.strip()
-        if w not in by_word or MARKER_RE.search(w):
+        if w not in by_word or COUNTED_RE.search(w):   # not a marker, nor "Actually"
             continue
         # A whole word, not a fragment like "ic" in "algebra|ic": it starts after
         # whitespace and the next token does not continue it with more letters.
@@ -324,7 +324,8 @@ def threshold_report(path, cut, min_share):
     print(f"\n  per-problem: {len({f['unique_id'] for f in forks})} problems")
     if small:
         print(f"\n  WARNING: group(s) {small} hold less than {min_share:.0%} of forks. "
-              f"Per the preregistration the cut may move once, before v2 is tagged.")
+              f"Per preregistration v2 the cut stays at 0.5: report this and treat the "
+              f"group contrasts as descriptive only. The slope on s stays primary.")
     else:
         print(f"\n  below and above both hold at least {min_share:.0%} of forks.")
     print("\n  (Counts only. No effect estimates are computed here.)")
@@ -409,23 +410,24 @@ def main():
     engine_args(fk)
     fk.add_argument("--baselines", required=True)
     fk.add_argument("--forks-per-trace", type=int, default=3,
-                    help="first marker + (n-1) random later ones. TBD in preregistration")
-    fk.add_argument("--probes", type=int, default=4,
-                    help="probe samples per fork. TBD in preregistration")
+                    help="first marker + (n-1) random later ones (preregistration v2: 3)")
+    fk.add_argument("--probes", type=int, default=8,
+                    help="probe samples per fork (preregistration v2: 8; the pilot used 4)")
     fk.add_argument("--out", default="runs/main/forks.jsonl")
 
     pl = sub.add_parser("placebo")
     engine_args(pl)
     pl.add_argument("--baselines", required=True)
     pl.add_argument("--forks", required=True, help="marker forks from `probes.py forks`")
-    pl.add_argument("--probes", type=int, default=4, help="same as the marker forks")
+    pl.add_argument("--probes", type=int, default=8, help="same as the marker forks")
     pl.add_argument("--out", default="runs/main/placebo.jsonl")
 
     th = sub.add_parser("threshold")
     th.add_argument("path")
     th.add_argument("--cut", type=float, default=0.5)
     th.add_argument("--min-share", type=float, default=0.15,
-                    help="warn if below/above holds less than this share. TBD")
+                    help="warn if below/above holds less than this share "
+                         "(preregistration v2: 0.15)")
 
     bp = sub.add_parser("branch")
     engine_args(bp)
@@ -434,9 +436,9 @@ def main():
                     help="fork file(s), comma-separated (marker and placebo)")
     bp.add_argument("--baselines", required=True)
     bp.add_argument("--probes", type=int, default=1, help="probe samples per break")
-    bp.add_argument("--probe-every", type=int, default=1,
-                    help="probe every n-th paragraph break (the last one always). "
-                         "2-3 cuts probe cost a lot; first-correct is then coarser")
+    bp.add_argument("--probe-every", type=int, default=3,
+                    help="probe every n-th paragraph break, the last one always "
+                         "(preregistration v2: 3)")
     bp.add_argument("--max-breaks", type=int, default=48)
     bp.add_argument("--out", default="runs/main/branch_probes.jsonl")
     args = p.parse_args()

@@ -30,7 +30,8 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from waitpilot.common import (DEFAULT_MODEL, TEMPERATURE, TOP_P, MarkerBan, code_version,
+from waitpilot.common import (BAN_VERSION, DEFAULT_MODEL, TEMPERATURE, TOP_P, MarkerBan,
+                              code_version,
                               count_markers, count_substitutes, load_problems,
                               paragraph_break_ids, split_thinking, truncation_phase,
                               user_message)
@@ -167,9 +168,9 @@ def generate_one(model, tok, problem, condition, ban, para_ids, seed,
 
 # Settings that must match for records to be comparable within one output file.
 LOCKED_SETTINGS = ("model", "max_new_tokens", "suppress_from", "ban_version")
-# v1: single marker IDs (Wait/Hmm/Actually). v2: + punctuation/all-caps variants and the
-# "H"+"mmm" sequence rule. Older files have no field and are treated as v1.
-BAN_VERSION = "v2"
+# Ban versions (BAN_VERSION in common.py): v1 single marker IDs (Wait/Hmm/Actually);
+# v2 + punctuation/all-caps variants and the "H"+"mmm" sequence rule; v3 (prereg v2)
+# Wait and Hmm only, "Actually" counted but not banned. Files without the field are v1.
 _LOCKED_DEFAULTS = {"suppress_from": "start", "ban_version": "v1"}
 
 

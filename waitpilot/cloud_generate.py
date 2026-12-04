@@ -37,13 +37,14 @@ import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from waitpilot.common import (DEFAULT_MODEL, MAX_NEW_TOKENS, TEMPERATURE, THINK_END, TOP_P,
-                    MarkerBan, code_version, count_markers, count_substitutes, load_problems,
+from waitpilot.common import (BAN_VERSION, DEFAULT_MODEL, MAX_NEW_TOKENS, TEMPERATURE,
+                    THINK_END, TOP_P, MarkerBan, code_version, count_markers,
+                    count_substitutes, load_problems, n_banned,
                     next_sentence_end, split_thinking, truncation_phase, user_message)
 from waitpilot.grading import grade_output
 
-# A re-check "follows" a fork if a marker or substitute phrase appears in this many
-# characters of the continuation. Provisional definition; fix it in preregistration v2.
+# A re-check "follows" a fork if a banned marker or a substitute phrase appears in this
+# many characters of the continuation (preregistration v2).
 RECHECK_CHARS = 300
 SENTENCE_STAGE_TOKENS = 64        # stage-1 length for the next-sentence window
 
@@ -356,6 +357,7 @@ def run_baseline(engine, tok, problems, seeds, out, max_new_tokens, chunk, model
                 "marker_counts": count_markers(region),
                 "marker_counts_all": count_markers(thinking),
                 "substitute_counts": count_substitutes(region),
+                "ban_version": BAN_VERSION,
                 "model": model, "precision": "bf16", "engine": f"vllm {engine.vllm_version}",
                 "gpu": gpu, "max_new_tokens": max_new_tokens,
                 "temperature": TEMPERATURE, "top_p": TOP_P, "top_k": None,
@@ -374,17 +376,22 @@ def run_baseline(engine, tok, problems, seeds, out, max_new_tokens, chunk, model
 
 # --- branch --------------------------------------------------------------------------------
 
+def in_window_subset(fork_id, window_frac):
+    """Deterministic random subset of marker forks (preregistration v2: 25%)."""
+    return (stable_seed("window", fork_id) % 10_000) / 10_000 < window_frac
+
+
 def arms_for(fork, window_frac):
-    """Marker forks: free, ban for the rest of the trace, ban for one token (every fork,
-    so it pairs with the placebo), and ban for one sentence on a subset (--window-frac).
-    Placebo forks: free and a one-token ban of the placebo word, the same intervention
-    as the marker one-token arm."""
+    """Arms per preregistration v2.
+    Marker forks: free and ban for the rest of the trace on every fork; ban for one
+    token and for the next sentence on a random subset (--window-frac).
+    Placebo forks: free and a ban of the placebo word for the rest of the trace, the
+    same intervention as the marker ban-rest arm."""
     if fork.get("is_placebo"):
-        return [("free", "none"), ("ban", "token")]
-    arms = [("free", "none"), ("ban", "rest"), ("ban", "token")]
-    # Deterministic subset of forks for the sentence window.
-    if (stable_seed("window", fork["fork_id"]) % 10_000) / 10_000 < window_frac:
-        arms.append(("ban", "sentence"))
+        return [("free", "none"), ("ban", "rest")]
+    arms = [("free", "none"), ("ban", "rest")]
+    if in_window_subset(fork["fork_id"], window_frac):
+        arms += [("ban", "token"), ("ban", "sentence")]
     return arms
 
 
@@ -400,7 +407,7 @@ def branch_record(tok, fork, base, arm, window, k, seed, cont_ids, finish, stage
         leaks = sum(1 for t in window_ids if t in set(fork["ban_ids"]))
     elif arm == "ban":
         banned_text = thinking if window == "rest" else decode(tok, cont_ids[:stage1_len])
-        leaks = sum(count_markers(banned_text).values())
+        leaks = n_banned(count_markers(banned_text))
     else:
         leaks = None
     head = text[:RECHECK_CHARS]
@@ -417,11 +424,12 @@ def branch_record(tok, fork, base, arm, window, k, seed, cont_ids, finish, stage
         "finish_reason": finish,
         "ban_window_tokens": stage1_len if arm == "ban" and window != "rest" else None,
         "leaked_markers": leaks,
-        "recheck_follows": bool(sum(count_markers(head).values())
+        "recheck_follows": bool(n_banned(count_markers(head))
                                 + sum(count_substitutes(head).values())),
         "marker_counts": count_markers(thinking),
         "substitute_counts": count_substitutes(thinking),
         "engine": f"vllm {engine.vllm_version}", "ban_impl": engine.ban_impl,
+        "ban_version": BAN_VERSION,
         "max_new_tokens": max_new_tokens, **stamp(),
         "output": text,
         "continuation_token_ids": cont_ids,
@@ -532,7 +540,7 @@ def run_smoke(engine, tok, args):
     print(f"\nbranches: {len(brs)} ({len(banned)} banned), banned with a leak: {len(leaked)}")
     for r in leaked:
         print(f"  LEAK {r['branch_id']}: {r['marker_counts']}")
-    free_markers = sum(sum(r["marker_counts"].values()) for r in brs if r["arm"] == "free")
+    free_markers = sum(n_banned(r["marker_counts"]) for r in brs if r["arm"] == "free")
     print(f"markers in free continuations (should be > 0): {free_markers}")
     ok = not leaked and len(bases) > 0
     print("\nSMOKE TEST " + ("PASSED" if ok else "FAILED"))
@@ -561,6 +569,10 @@ def main():
     b.add_argument("--levels", default="")
     b.add_argument("--stratify", action="store_true", help="equal share per level")
     b.add_argument("--seeds", default="0,1")
+    b.add_argument("--exclude", default="",
+                   help="baseline file(s) whose problems to skip, comma-separated. The main "
+                        "run excludes the 100 pilot problems: "
+                        "--exclude runs/pilot/pilot_baselines.jsonl")
     b.add_argument("--out", default="runs/main/baselines.jsonl")
 
     br = sub.add_parser("branch")
@@ -569,7 +581,8 @@ def main():
     br.add_argument("--baselines", required=True)
     br.add_argument("--k", type=int, default=8, help="continuations per arm per fork")
     br.add_argument("--window-frac", type=float, default=0.25,
-                    help="share of marker forks that also get the next-sentence window")
+                    help="share of marker forks that also get the one-token and "
+                         "next-sentence windows (preregistration v2: 0.25)")
     br.add_argument("--max-forks", type=int, default=0)
     br.add_argument("--out", default="runs/main/branches.jsonl")
 
@@ -597,6 +610,10 @@ def main():
     if args.cmd == "baseline":
         levels = [int(x) for x in args.levels.split(",")] if args.levels else None
         problems = load_problems(args.limit or None, levels, stratify=args.stratify)
+        if args.exclude:
+            skip = {r["unique_id"] for r in load_inputs(args.exclude)}
+            problems = [r for r in problems if r["unique_id"] not in skip]
+            print(f"--exclude: {len(skip)} problems skipped, {len(problems)} left")
         seeds = [int(s) for s in args.seeds.split(",")]
         run_baseline(engine, tok, problems, seeds, args.out, args.max_new_tokens,
                      args.chunk, args.model)

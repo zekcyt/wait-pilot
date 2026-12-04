@@ -9,7 +9,7 @@ import json
 import sys
 from collections import defaultdict
 
-from waitpilot.common import MARKER_RE   # same pattern pilot.py and the cloud pipeline count with
+from waitpilot.common import MARKER_RE, n_banned_for   # same patterns pilot.py and the cloud pipeline use
 
 
 def load(path):
@@ -84,7 +84,8 @@ def main():
               f"suppress right, baseline truncated: {lost_to_trunc_b}")
 
     # Leak check: markers appearing in the suppressed condition
-    leaks = [r for r in by_cond.get("suppress", []) if sum(r["marker_counts"].values())]
+    leaks = [r for r in by_cond.get("suppress", [])
+             if n_banned_for(r["marker_counts"], r.get("ban_version", "v1"))]
     print(f"\nsuppress runs containing a marker in the thinking: {len(leaks)}"
           f" / {len(by_cond.get('suppress', []))}")
     if leaks and args.show_leaks:

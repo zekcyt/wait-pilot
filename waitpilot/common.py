@@ -2,8 +2,8 @@
 common.py - settings and helpers shared by pilot.py (Hugging Face, local) and the cloud
 pipeline (cloud_generate.py, probes.py, regrade.py), so both ban and count the same markers.
 
-Settings here are the ones locked in docs/preregistration.md. Change them only with a
-dated entry in its Deviations section.
+Settings here are the ones locked in docs/preregistration_v2.md (tag prereg-v2). Change
+them only with a dated entry in its Deviations section.
 """
 import re
 
@@ -42,13 +42,20 @@ PROBE_SUFFIX = "\n\nFinal Answer: \\boxed{"
 PROBE_MAX_TOKENS = 48
 
 # --- markers -------------------------------------------------------------------------
-# Text-level pattern: Wait, Hmm in every spelling (2+ m's), Actually, any case of the
-# first letter plus all caps. Used for counting and for the leak check on decoded text.
-MARKER_RE = re.compile(r"\b(?:[Ww]ait|WAIT|[Hh]m{2,}|HMM+|[Aa]ctually|ACTUALLY)\b")
+# Ban version, saved with every record. v2 (pilot): Wait, Hmm and Actually banned.
+# v3 (preregistration v2, main run): Wait and Hmm only. "Actually" is no longer banned
+# and no longer defines forks, but it is still counted (COUNTED_RE).
+BAN_VERSION = "v3"
+BANNED_KINDS = ("wait", "hmm")
+# Text-level pattern of the banned markers: Wait, Hmm in every spelling (2+ m's), any
+# case of the first letter plus all caps. Used for forks, the leak check and re-checks.
+MARKER_RE = re.compile(r"\b(?:[Ww]ait|WAIT|[Hh]m{2,}|HMM+)\b")
+# Everything counted in the logs: the banned markers plus "Actually".
+COUNTED_RE = re.compile(r"\b(?:[Ww]ait|WAIT|[Hh]m{2,}|HMM+|[Aa]ctually|ACTUALLY)\b")
 # A single vocab entry counts as a marker token if it is a marker, optionally with
 # leading whitespace or punctuation (" Wait", ".Wait", "(wait", "\twait" ...). Exact
-# word, so "Waiting" and "actualy" are kept.
-_MARKER_TOKEN_RE = re.compile(r"[^\w]*(?:[Ww]ait|WAIT|[Hh]m{2,}|HMM+|[Aa]ctually|ACTUALLY)")
+# word, so "Waiting" is kept.
+_MARKER_TOKEN_RE = re.compile(r"[^\w]*(?:[Ww]ait|WAIT|[Hh]m{2,}|HMM+)")
 # Multi-token spellings: "Hmmm" is "H"+"mmm", "hmmm" is "hm"+"mm". Banning single IDs
 # cannot block those, so after an "H"/"h"/"hm" token every all-"m" token is banned.
 # Side effect: "Hm" (one m) is also blocked after the ban starts. It is not a marker
@@ -68,8 +75,8 @@ SUBSTITUTE_PATTERNS = {
 
 
 def marker_kind(text):
-    """'wait' / 'hmm' / 'actually' for a marker string, else None."""
-    m = MARKER_RE.search(text)
+    """'wait' / 'hmm' / 'actually' for a counted marker string, else None."""
+    m = COUNTED_RE.search(text)
     if not m:
         return None
     w = m.group(0).lower()
@@ -106,7 +113,7 @@ class MarkerBan:
         return {"single_ids": self.single_ids, "seq_prefix_ids": self.seq_prefix_ids,
                 "seq_next_ids": self.seq_next_ids}
 
-    def report(self, tok, markers=("Wait", "Hmm", "Hmmm", "Hmmmm", "Actually", "WAIT")):
+    def report(self, tok, markers=("Wait", "Hmm", "Hmmm", "Hmmmm", "WAIT")):
         """Human-readable scan: banned IDs, sequence rule, and how common spellings
         tokenize (checks that every spelling is blocked by one of the two rules)."""
         lines = [f"{len(self.single)} single marker tokens banned:"]
@@ -195,11 +202,24 @@ def next_sentence_end(tok, output_ids, start, limit=256):
 
 
 def count_markers(text):
+    """Counts per kind of every counted marker, "actually" included."""
     counts = {}
-    for m in MARKER_RE.findall(text):
+    for m in COUNTED_RE.findall(text):
         key = marker_kind(m)
         counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def n_banned(counts):
+    """How many of the counted markers are banned ones (wait, hmm). Records from the
+    pilot (ban v2) also banned "actually": pass ban_version to count it there."""
+    return sum(n for k, n in counts.items() if k in BANNED_KINDS)
+
+
+def n_banned_for(counts, ban_version):
+    if ban_version and ban_version < "v3":
+        return sum(counts.values())
+    return n_banned(counts)
 
 
 def count_substitutes(text):

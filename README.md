@@ -38,11 +38,11 @@ runs/        all data and results (not in git)
 
 | Module (`waitpilot/`) | Purpose | Runs on |
 |---|---|---|
-| `common.py` | settings, marker ban (incl. split spellings like "H"+"mmm"), fork detection | both |
+| `common.py` | settings, marker ban (Wait and Hmm incl. split spellings like "H"+"mmm"; "Actually" counted, not banned), fork detection | both |
 | `grading.py` | answer grading: every box in the final section, sets vs ordered tuples, math-verify | both |
-| `cloud_generate.py` | vLLM generation: baselines, branches (free / banned / placebo arms), smoke test | pod |
-| `probes.py` | forced-answer probes: fork state s, placebo forks, threshold check, branch probes | pod |
-| `analyze.py` | effect estimates (length primary), marker vs placebo, absorption, spread; figures | local |
+| `cloud_generate.py` | vLLM generation: baselines, branches (free / ban rest on every fork and placebo; one-token and sentence bans on a 25% subset), smoke test | pod |
+| `probes.py` | forced-answer probes: fork state s (8 probes), placebo forks, threshold check, branch probes | pod |
+| `analyze.py` | the prereg-v2 analysis: log-length slope on s, 5-point SESOI check, placebo specificity, accuracy, difficulty, dose-response, mixed models; figures | local |
 | `regrade.py` | regrade any records file offline | local |
 | `pilot.py` | original local experiment with Hugging Face transformers (8 GB GPU, 4-bit) | local |
 | `summarize.py`, `inspect_records.py` | quick tables and readable views of `pilot.py` records | local |
@@ -89,8 +89,21 @@ python -m waitpilot.cloud_generate branch --forks runs/pilot/pilot_forks.jsonl,r
 python -m waitpilot.probes branch --branches runs/pilot/pilot_branches.jsonl --forks runs/pilot/pilot_forks.jsonl,runs/pilot/pilot_placebo.jsonl --baselines runs/pilot/pilot_baselines.jsonl --out runs/pilot/pilot_branch_probes.jsonl --probe-every 3
 ```
 
-**Main run** (after preregistration v2 is tagged): the same steps without `--limit`, two
-seeds, outputs under `runs/main/` (the defaults).
+The pilot ran on the code at `eb32b10` (4 probes per fork, "Actually" banned, other arms).
+The current defaults follow preregistration v2, so re-running these commands now gives the
+main-run setup, not the pilot's.
+
+**Main run** (`prereg-v2`): the 400 problems not used in the pilot, two seeds, outputs under
+`runs/main/` (the defaults).
+
+```bash
+python -m waitpilot.cloud_generate baseline --seeds 0,1 --exclude runs/pilot/pilot_baselines.jsonl
+python -m waitpilot.probes forks --baselines runs/main/baselines.jsonl
+python -m waitpilot.probes threshold runs/main/forks.jsonl      # first step: group shares, fixed rule
+python -m waitpilot.probes placebo --baselines runs/main/baselines.jsonl --forks runs/main/forks.jsonl
+python -m waitpilot.cloud_generate branch --forks runs/main/forks.jsonl,runs/main/placebo.jsonl --baselines runs/main/baselines.jsonl
+python -m waitpilot.probes branch --branches runs/main/branches.jsonl --forks runs/main/forks.jsonl,runs/main/placebo.jsonl --baselines runs/main/baselines.jsonl
+```
 
 Every step resumes where it stopped. Every command starts with a greedy ban check and stops
 if the ban has no effect (`--ban-impl ids`, the default, passes the exact ban rule to vLLM as
@@ -103,12 +116,14 @@ made with (`code_version`).
 ## Analysis (local, no GPU)
 
 ```bash
-python -m waitpilot.analyze --forks runs/pilot/pilot_forks.jsonl,runs/pilot/pilot_placebo.jsonl --branches runs/pilot/pilot_branches.jsonl --branch-probes runs/pilot/pilot_branch_probes.jsonl --out-dir runs/pilot/analysis --label exploratory
+python -m waitpilot.analyze --forks runs/main/forks.jsonl,runs/main/placebo.jsonl --branches runs/main/branches.jsonl --branch-probes runs/main/branch_probes.jsonl --exclude runs/pilot/pilot_baselines.jsonl --label confirmatory
+python -m waitpilot.analyze --forks runs/pilot/pilot_forks.jsonl,runs/pilot/pilot_placebo.jsonl --branches runs/pilot/pilot_branches.jsonl --branch-probes runs/pilot/pilot_branch_probes.jsonl --out-dir runs/pilot/analysis_v2 --label exploratory
 ```
 
-Writes `report.txt`, `summary.json`, `per_fork.csv` and figures. Length (total tokens) is
-the primary outcome; a negative effect means the ban shortens the trace. Intervals are 95%
-cluster-bootstrap intervals over problems.
+Writes `report.txt`, `summary.json`, `per_fork.csv` and figures, in the order of
+preregistration v2. The primary outcome is tokens after the fork on a log scale; a negative
+effect means the ban shortens the trace. Intervals are 95% cluster-bootstrap intervals over
+problems. The mixed models need `statsmodels` (in `requirements.txt`).
 
 ## Local experiment (`pilot.py`, consumer GPU)
 
