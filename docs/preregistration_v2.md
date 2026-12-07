@@ -114,4 +114,13 @@ Branching run (exploratory), code commit `eb32b10` (recorded as `2330f90`; see t
 
 ## Deviations
 
-None yet. Any later change is added here with its date and reason, and the text above is not edited.
+Any later change is added here with its date and reason, and the text above is not edited.
+
+### 2026-12-07, before the confirmatory analysis was run
+
+Written after the main run finished and before any outcome analysis of the 400 confirmatory problems. Up to this point only run-health checks have been looked at: record counts, ban leaks, speed and the threshold report.
+
+1. **Baseline ban window (wording).** Under Settings, the Ban window line says the baselines have the ban on after the first paragraph break. This is wrong. The baselines were generated free, with no ban, as in the pilot: forks are the marker positions in these free traces, so a ban would leave none. The code (`run_baseline` in `waitpilot/cloud_generate.py`, commit `a740289`) passes no ban, and the records contain markers throughout. The data are as intended. Only the sentence is wrong.
+2. **Run speed.** A vLLM engine left over from an aborted smoke test held about 57 GB of GPU memory from the start of the run until 2026-12-04 around 11:20 UTC. The baselines, forks, placebo forks and the first 2,560 branch continuations therefore ran with about 7 GB of KV cache rather than about 57 GB. This changed speed only. Each request carries its own fixed sampling seed, and the settings did not change.
+3. **Branch chunk size.** After the stale engine was removed, the branch step was resumed with `--chunk 2048` (previously 512). The chunk size only sets how many requests go to vLLM at once. The step resumed from the existing file, and no record was re-run or dropped. Batch size can change floating-point rounding inside vLLM, so continuations are reproducible per request only up to that rounding. This was already true before the change.
+4. **Code version.** All main-run records carry code version `a740289` (prereg-v2 code plus a fix to an import in the smoke test that does not touch generation or analysis) and ban version `v3`.
