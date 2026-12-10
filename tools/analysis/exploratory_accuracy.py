@@ -5,7 +5,9 @@ import csv, json, sys
 from collections import defaultdict
 import numpy as np
 
-ROOT = "runs/main/"  # run from the repo root
+# usage (from the repo root): python tools/analysis/exploratory_accuracy.py [run_dir] [branches_file]
+# default run_dir runs/main/; reads <run_dir>/analysis/per_fork.csv and <run_dir>/branches.jsonl
+ROOT = (sys.argv[1].rstrip("/") + "/") if len(sys.argv) > 1 else "runs/main/"
 OUT = ROOT + "analysis/exploratory_accuracy.txt"
 rng = np.random.default_rng(0)
 NB = 2000
@@ -119,6 +121,8 @@ p("")
 p("E. Short ban windows (25% subset), accuracy change by group")
 for arm in ("ban_token", "ban_sentence", "ban_rest"):
     sub = [k for k in marker if arm in agg[k] and "ban_token" in agg[k] and "ban_sentence" in agg[k]]
+    if not sub:
+        p("   (no forks with the short ban windows in this run)"); break
     res = []
     for g in ("below", "above"):
         fids = G(sub, g)

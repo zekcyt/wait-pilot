@@ -76,3 +76,13 @@ Not a prediction for Qwen; shown so the expected interval widths are on record.
 ## Deviations
 
 Any change after the tag is added here with its date and reason, and the text above is not edited.
+
+### 2026-12-09, after generation finished and before the analysis was run
+
+Written from the run's logs, file counts and timing log only. No outcome had been computed.
+
+1. **Image.** The pod ran `runpod/pytorch:3.0.0-cu1320-torch280-ubuntu2404`, not the main run's `2.2.0` image (the README said "same image"). vLLM is the same (0.34.0), installed from the same `requirements-cloud.txt`. FlashInfer's kernel compilation needed `CUDA_HOME` pointed at the pip-installed CUDA 13 toolkit (`/workspace/cuda_env.sh`). The smoke test failed twice at engine start for this reason (`smoke_failed_cuda.log`, `smoke_failed_cuda2.log`), before any baseline was generated; the third attempt passed, with 0 ban leaks.
+2. **Storage.** The pod had no persistent volume, so all outputs were on container disk until copied off. No data was lost. Every file was copied to the local machine and checked by sha256 before the pod was stopped.
+3. **Phase 3 was run.** The decision was made before phase 2 started: at 18:05 UTC on 9 December, phase 2 and phase 3 were launched as one chained command (phase 3 to run only if phase 2 exited 0). It was not written down at the time; this entry records it. Phase 2 took about 4 GPU-hours, under the 20-hour limit, so no seed was cut.
+4. **Code version.** Every record carries code version `598ff80` (the commit tagged `prereg-v3`) and ban version v3. Checked on 10 December, before the analysis, by `tools/analysis/check_data_qwen.py` (all 35,642 records; all other checks passed too, including 0 ban leaks).
+5. **Status line.** The header still says "DRAFT"; the document was tagged `prereg-v3` at 14:24 UTC on 9 December, before the first Qwen baseline (15:39 UTC). The header is left as it was.
