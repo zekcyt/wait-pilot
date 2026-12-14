@@ -41,8 +41,7 @@ or wrong. In Llama-8B the ban costs accuracy only when the current answer is wro
 
 1. Clone this repository and install the local requirements (see Setup below).
 2. Download `runs/` from the Google Drive folder above into the repository root, and check
-   the files against the SHA-256 checksums stored there. The largest Qwen file is split into
-   parts; the folder has instructions for joining them.
+   the files against the SHA-256 checksums stored there.
 3. Run the confirmatory analyses (commands under Analysis below). Each writes `report.txt`,
    `summary.json`, `per_fork.csv` and figures to its output folder.
 4. The integrity checks and exploratory analyses are in `tools/analysis/` (see its README).
