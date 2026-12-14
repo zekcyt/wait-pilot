@@ -1,8 +1,7 @@
-| Location     | Description                     | Link                                                                                             |
-|--------------|---------------------------------|--------------------------------------------------------------------------------------------------|
-| GitHub       | Code, Data, Preregs, decisions | https://github.com/zekcyt/wait-pilot                                      |
-| Google Docs  | Paper draft                     | https://docs.google.com/document/d/11Jt1lnb-IgHGP_uFhjyfHVoC4j_dLsopbF9doPSqDCg/edit?usp=sharing |
-| Google Drive | Organization of Docs            | https://drive.google.com/drive/folders/1daVu0iCOdzMr6zL2U1MVWc_WfYgM4b0L?usp=sharing             |
+| Location     | Description                                   | Link                                                                    |
+|--------------|-----------------------------------------------|-------------------------------------------------------------------------|
+| GitHub       | Code, preregistrations, decisions log          | https://github.com/zekcyt/wait-pilot                                    |
+| Google Drive | Run data and results (`runs/`), SHA-256 checksums | https://drive.google.com/drive/folders/1daVu0iCOdzMr6zL2U1MVWc_WfYgM4b0L |
 
 # wait-pilot
 
@@ -11,29 +10,76 @@ markers are banned during generation? Is a given "Wait" **causal** (it triggers 
 that changes the trace), **stylistic** (the model re-checks anyway with other words), or
 neither?
 
-Model: DeepSeek-R1-Distill-Llama-8B. Problems: MATH-500. The analysis plan is in
-`docs/preregistration.md` (v1, tag `prereg-v1`) and `docs/preregistration_v2.md` (tag
-`prereg-v2`, the plan for the main run). Decisions and their reasons: `docs/decisions.md`.
+Models: DeepSeek-R1-Distill-Llama-8B (main run) and DeepSeek-R1-Distill-Qwen-7B
+(replication). Problems: MATH-500. The analysis plans are preregistered and tagged:
 
-Status: stage 1 (pilot) done on an A100. Threshold pilot batch: 100 problems, 287 forks.
-Exploratory free-vs-banned run on those forks with matched placebo words: 12,056
-continuations, no ban leaks, analyzed. Next: finish preregistration v2 (adds a placebo for
-the rest-of-trace ban and harder problems), then the main run. Data are not in git; see
-the Google Drive folder above.
+| Plan | File | Tag |
+|---|---|---|
+| Pilot plan (v1) | `docs/preregistration.md` | `prereg-v1` |
+| Llama-8B main run (v2), with recorded deviations | `docs/preregistration_v2.md` | `prereg-v2` |
+| Qwen-7B replication addendum (v3), with recorded deviations | `docs/preregistration_v3_qwen.md` | `prereg-v3` |
+
+Decisions and their reasons: `docs/decisions.md`.
+
+## Status
+
+Complete. All runs are done and analyzed:
+
+- **Pilot** (exploratory): 100 problems, 287 forks, 12,056 continuations.
+- **Main run** (confirmatory, `prereg-v2`): Llama-8B, the 400 problems not used in the pilot,
+  2,261 marker forks and 2,261 placebo forks, 81,664 continuations, 0 ban leaks.
+- **Replication** (confirmatory, `prereg-v3`): Qwen-7B, 100 of the 400 problems (20 per
+  level), 537 marker forks and 537 placebo forks, 17,184 continuations, 0 ban leaks.
+
+Main findings: a rest-of-trace ban on "Wait"/"Hmm" cuts the remaining reasoning by about a
+fifth (Llama 20.5%, Qwen 17.6%), specifically to the markers (a matched placebo-word ban
+lengthens it slightly), and by the same share whether the model's current answer is right
+or wrong. In Llama-8B the ban costs accuracy only when the current answer is wrong
+(−3.1 points for wrong states relative to right ones); in Qwen-7B that contrast is small and inconclusive.
+
+## Reproducing the paper's numbers (no GPU needed)
+
+1. Clone this repository and install the local requirements (see Setup below).
+2. Download `runs/` from the Google Drive folder above into the repository root, and check
+   the files against the SHA-256 checksums stored there. The largest Qwen file is split into
+   parts; the folder has instructions for joining them.
+3. Run the confirmatory analyses (commands under Analysis below). Each writes `report.txt`,
+   `summary.json`, `per_fork.csv` and figures to its output folder.
+4. The integrity checks and exploratory analyses are in `tools/analysis/` (see its README).
+
+Every record carries the git commit that produced it (`code_version`): `a740289` for the
+main run and `598ff80` for the replication. Generation itself needs an A100 80GB and vLLM;
+see "Running on the pod" and `tools/pod/qwen/README.md`.
+
+## Limitations
+
+- Two models, both distilled from the same DeepSeek-R1 outputs, and one benchmark
+  (MATH-500). Results may not carry over to RL-trained models or other tasks.
+- The replication is smaller (100 problems) and has no one-token or one-sentence ban arms.
+- The state dependence of accuracy was a secondary outcome in the main run; the logistic
+  mixed model did not converge in either run, so accuracy rests on the cluster bootstrap.
+- Re-checks are detected by keywords and substitute phrases, so re-checks phrased in other
+  words are missed.
+- Sampling uses vLLM; batch size can change floating-point rounding, so continuations are
+  reproducible per request only up to that rounding.
+
+Deviations from the preregistered plans are listed at the end of each preregistration file.
 
 ## Layout
 
 ```
 README.md, requirements.txt (local), requirements-cloud.txt (GPU pod)
-docs/        design doc, preregistration v1, v2 draft
+docs/        preregistrations v1–v3, decisions log, commit map
 waitpilot/   the experiment code (one Python package)
-tools/       standalone helpers (environment check, 4-bit model copy, response viewer)
-runs/        all data and results (not in git)
-  calibration/  local Hugging Face runs (pilot.py)
-  smoke/        pipeline test on the pod
-  pilot/        threshold pilot batch and the exploratory branch run
-  main/         main run (default output location)
-  reviews/      text dumps for reading traces by hand
+tools/       helpers: analysis/ (integrity checks, exploratory analyses, figures), pod/ (run scripts)
+runs/        all data and results (not in git; on Google Drive)
+  calibration/      local Hugging Face runs (pilot.py)
+  smoke/            pipeline test on the pod
+  pilot/            threshold pilot batch and the exploratory branch run
+  main/             Llama-8B main run
+  qwen7b/           Qwen-7B replication
+  llama_subset100/  the Llama main run restricted to the 100 replication problems
+  reviews/          text dumps for reading traces by hand
 ```
 
 | Module (`waitpilot/`) | Purpose | Runs on |
@@ -117,8 +163,12 @@ made with (`code_version`).
 
 ```bash
 python -m waitpilot.analyze --forks runs/main/forks.jsonl,runs/main/placebo.jsonl --branches runs/main/branches.jsonl --branch-probes runs/main/branch_probes.jsonl --exclude runs/pilot/pilot_baselines.jsonl --label confirmatory
+python -m waitpilot.analyze --forks runs/qwen7b/forks.jsonl,runs/qwen7b/placebo.jsonl --branches runs/qwen7b/branches.jsonl --branch-probes runs/qwen7b/branch_probes.jsonl --out-dir runs/qwen7b/analysis --label qwen-replication
 python -m waitpilot.analyze --forks runs/pilot/pilot_forks.jsonl,runs/pilot/pilot_placebo.jsonl --branches runs/pilot/pilot_branches.jsonl --branch-probes runs/pilot/pilot_branch_probes.jsonl --out-dir runs/pilot/analysis_v2 --label exploratory
 ```
+
+The first command is the main run (confirmatory), the second the Qwen replication
+(confirmatory), the third the pilot re-analysed with the same code (exploratory).
 
 Writes `report.txt`, `summary.json`, `per_fork.csv` and figures, in the order of
 preregistration v2. The primary outcome is tokens after the fork on a log scale; a negative
