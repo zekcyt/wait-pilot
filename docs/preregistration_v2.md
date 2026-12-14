@@ -124,3 +124,10 @@ Written after the main run finished and before any outcome analysis of the 400 c
 2. **Run speed.** A vLLM engine left over from an aborted smoke test held about 57 GB of GPU memory from the start of the run until 2026-12-04 around 11:20 UTC. The baselines, forks, placebo forks and the first 2,560 branch continuations therefore ran with about 7 GB of KV cache rather than about 57 GB. This changed speed only. Each request carries its own fixed sampling seed, and the settings did not change.
 3. **Branch chunk size.** After the stale engine was removed, the branch step was resumed with `--chunk 2048` (previously 512). The chunk size only sets how many requests go to vLLM at once. The step resumed from the existing file, and no record was re-run or dropped. Batch size can change floating-point rounding inside vLLM, so continuations are reproducible per request only up to that rounding. This was already true before the change.
 4. **Code version.** All main-run records carry code version `a740289` (prereg-v2 code plus a fix to an import in the smoke test that does not touch generation or analysis) and ban version `v3`.
+
+### 2026-12-14, after the confirmatory analysis
+
+Recorded after the confirmatory analysis had run. Neither item changes a reported estimate.
+
+5. **Mixed-model rerun.** The logistic mixed model ran out of memory in the confirmatory run. Section 14 of the analysis was rerun on its own with the same code and inputs, with the text fields dropped from memory. The linear mixed model gave an identical result. The logistic fit did not converge and is not reported; accuracy rests on the cluster bootstrap.
+6. **Timing of the 2026-12-07 note.** The deviations above were written before the analysis ran (about 03:00 UTC; the analysis started at 03:36 UTC) but committed after it (04:05 UTC).
